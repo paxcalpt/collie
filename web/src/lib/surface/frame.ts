@@ -373,6 +373,14 @@ function paintedFooter(rows: readonly FrameRow[], texts: readonly string[], bott
   const first = bottom + 1;
   let end = texts.length;
   while (end > first && isBlank(texts[end - 1]!)) end--;
+  // A named footer run at the bottom (`idle.volatile.below.footerRows`, a panel under the footer) is no
+  // part of the status line: the status line ends over the blank row that sets the run apart.
+  const c = compile(idle);
+  const below = walkBelowNamed(texts, bottom, end, idle, c.footerRows, c.edgeGap);
+  if (below.named.length > 0 && below.footer !== null) {
+    end = below.footer.first;
+    while (end > first && isBlank(texts[end - 1]!)) end--;
+  }
   if (end <= first || end - first > idle.volatile.below.maxRows || !paintedRow(rows[first]!)) return false;
   for (let j = first; j < end; j++) if (isBlank(texts[j]!)) return false;
   return true;

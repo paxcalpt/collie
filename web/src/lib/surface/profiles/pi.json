@@ -174,7 +174,7 @@
       },
       "below": {
         "maxRows": 4,
-        "footerMaxRows": 4,
+        "footerMaxRows": 12,
         "commandList": {
           "lead": "/",
           "sides": [
@@ -189,7 +189,25 @@
           },
           "argumentList": true,
           "leadOpens": true
-        }
+        },
+        "footerRows": [
+          {
+            "name": "fabric-panel-head",
+            "pattern": "^[●○] (?:[A-Z]{1,5}-\\d+|Fabric)(?:\\s.*)?$",
+            "chrome": true
+          },
+          {
+            "name": "fabric-panel-row",
+            "pattern": "^(?![●○] (?:[A-Z]{1,5}-\\d+|Fabric)(?:\\s|$))[ │├└─…]*[●○] \\S.*$",
+            "chrome": true
+          },
+          {
+            "name": "fabric-panel-more",
+            "pattern": "^\\s*↓ \\d+ more$",
+            "chrome": true
+          }
+        ],
+        "footerRowsNote": "Field case 2026-12-16, pi 1.10.0 with the pi-fabric extension over Herdr: Fabric draws its activity panel at the bottom of the screen, under pi's footer and one blank row (a `● SEC-629 …` head row, `○ <id> spilled · 18h07m · …` shell and agent rows, tree rows `├─ ○ …`, and `↓ N more`). Its timers tick every second and rows come and go, so the frame walk found no box and every send was refused `unconfirmed`. The panel rows are chrome, like Claude Code's agents panel."
       }
     },
     "runningRows": [
