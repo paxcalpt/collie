@@ -63,8 +63,9 @@ export interface StyledLine {
   segments: AnsiSegment[];
   /** Shared structural-clipping marker: keep this terminal-width row on one visual row only while wrapping. */
   noWrap?: true;
-  /** With noWrap: clip the row's START, so a label at its right end (pi's editor border) stays in view. */
-  clipStart?: true;
+  /** With noWrap: the rule run (offsets in the line's text) that shrinks to absorb the clip, so the
+   *  labels on both sides of it stay in view (pi's editor border). Absent: the row's end is clipped. */
+  fill?: { start: number; end: number };
 }
 
 /** A run of raw terminal output. Renders as verbatim styled text (the T1 mirror). */
@@ -268,12 +269,34 @@ const LABELLED_RULE_ROW = new RegExp(
 
 // A RIGHT-LABELLED TERMINAL RULE: the mirror image, a long rule, one label, then a short rule (with
 // no rule after it the label is prose, which keeps wrapping). Pi's editor border names the session
-// at its right end. It is clipped from the START, so the label stays in view.
+// at its right end. Its long rule shrinks to absorb the clip, so the label stays in view.
+const LABEL = `[^${RULE}\\s](?:[^${RULE}]*[^${RULE}\\s])?`; // no rule glyph, no edge space
 const RIGHT_LABELLED_RULE_ROW = new RegExp(
   `^\\s*(([${RULE}])\\2{${MIN_TRAILING_RULE_RUN - 1},}) +` + // a long leading rule
-    `[^${RULE}\\s](?:[^${RULE}]*[^${RULE}\\s])?` + // the label: no rule glyph, no edge space
+    LABEL +
     ` +(([${RULE}])\\4{0,${MAX_LEADING_RULE_RUN - 1}})\\s*$`, // a short rule to the row's end
 );
+// A TWO-LABEL RULE: pi's editor border while it works, "── ⠙ Working ───…─── SEC-708 ──". The long
+// middle rule shrinks, so both labels stay in view.
+const TWO_LABEL_RULE_ROW = new RegExp(
+  `^\\s*(([${RULE}])\\2{0,${MAX_LEADING_RULE_RUN - 1}}) +` + // a short leading rule
+    LABEL +
+    ` +(([${RULE}])\\4{${MIN_TRAILING_RULE_RUN - 1},}) +` + // the long middle rule
+    LABEL +
+    ` +(([${RULE}])\\6{0,${MAX_LEADING_RULE_RUN - 1}})\\s*$`, // a short rule to the row's end
+);
+
+/** The captured rule runs of a match, in order. Labels hold no rule glyph, so each run's first
+ *  occurrence after the previous run is the captured one. */
+function ruleRuns(match: RegExpExecArray, groups: number[]): TextRange[] {
+  let from = 0;
+  return groups.map((g) => {
+    const run = match[g]!;
+    const start = match[0].indexOf(run, from);
+    from = start + run.length;
+    return { start, end: from };
+  });
+}
 
 interface TextRange {
   start: number;
@@ -349,14 +372,11 @@ const FRAME_ROW = new RegExp(`^\\s*[${FRAME_EDGE_GLYPH_CLASS}].*[${FRAME_EDGE_GL
 function styledLine(segments: AnsiSegment[]): StyledLine {
   const text = segments.map((segment) => segment.text).join("");
   const labelled = labelledRuleRow(text);
-  const right = labelled ? null : RIGHT_LABELLED_RULE_ROW.exec(text);
-  if (right) {
-    const lead = right[1]!;
-    const tail = right[3]!;
-    const leadStart = right[0].indexOf(lead);
-    const tailStart = right[0].lastIndexOf(tail);
-    const ranges = [{ start: leadStart, end: leadStart + lead.length }, { start: tailStart, end: tailStart + tail.length }];
-    return { segments: muteRanges(segments, ranges), noWrap: true, clipStart: true };
+  const two = labelled ? null : TWO_LABEL_RULE_ROW.exec(text);
+  const right = labelled || two ? null : RIGHT_LABELLED_RULE_ROW.exec(text);
+  if (two || right) {
+    const ranges = two ? ruleRuns(two, [1, 3, 5]) : ruleRuns(right!, [1, 3]);
+    return { segments: muteRanges(segments, ranges), noWrap: true, fill: ranges[two ? 1 : 0]! };
   }
   if (PURE_HORIZONTAL_BORDER.test(text.trim()) || labelled || FRAME_ROW.test(text)) {
     return { segments: labelled ? muteRanges(segments, [labelled.leading, labelled.trailing]) : segments, noWrap: true };

@@ -1122,13 +1122,20 @@ describe("terminal mirror file paths", () => {
 });
 
 describe("right-labelled rule clip", () => {
-  it("clips pi's session-named editor border from the start, so the label stays in view", () => {
-    const border = `${"─".repeat(120)} SEC-708 ──`;
+  it("shrinks only the middle rule of pi's working border, so both labels stay in view", () => {
+    const border = `── ⠙ Working ${"─".repeat(150)} SEC-708 ──`;
     const { container } = render(<AnsiOutput text={`prose\n${border}\n`} agent="pi" />);
-    const clipped = container.querySelector("pre span.overflow-hidden")!;
-    expect(clipped.className).toContain("inline-flex");
-    expect(clipped.className).toContain("justify-end");
-    expect(clipped.className).toContain("max-w-full");
-    expect(clipped.textContent).toBe(border);
+    const row = container.querySelector("pre span.inline-flex")!;
+    expect(row.className).toContain("max-w-full");
+    expect(row.className).toContain("overflow-hidden");
+    expect(row.textContent).toBe(border);
+    const parts = [...row.children].map((c) => [c.textContent, c.classList.contains("shrink")]);
+    expect(parts).toEqual([
+      ["──", false],
+      [" ⠙ Working ", false],
+      ["─".repeat(150), true],
+      [" SEC-708 ", false],
+      ["──", false],
+    ]);
   });
 });

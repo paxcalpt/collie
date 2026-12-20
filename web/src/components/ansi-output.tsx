@@ -564,20 +564,24 @@ export const AnsiOutput = memo(function AnsiOutput({
   const renderLine = (line: StyledLine, li: number, lead: boolean, inRun: boolean): ReactNode => {
     if (li > 0) offset += 1; // the "\n" separating this line from the previous
     paintCells = inRun || !wrap ? renderWideCells : renderCells;
+    const lineStart = offset;
+    const fill = line.noWrap && wrap && !inRun ? line.fill : undefined;
     const segNodes = line.segments.map((s, si) => {
       const segStart = offset;
       offset += s.text.length;
+      // In a fill row, the rule run shrinks (and clips) while every other segment keeps its width.
+      const inFill = fill && segStart - lineStart >= fill.start && offset - lineStart <= fill.end;
+      const fillClass = fill ? (inFill ? "min-w-0 shrink overflow-hidden" : "shrink-0") : undefined;
       return (
-        <span key={si} style={segmentStyle(s)} className={segmentClassName(s)}>
+        <span key={si} style={segmentStyle(s)} className={[segmentClassName(s), fillClass].filter(Boolean).join(" ") || undefined}>
           {renderSegment(s.text, segStart)}
         </span>
       );
     });
     // A run's own rows are never clipped; see `inRun` above. Outside a run this is unchanged: a
     // repeated rule, or a framed menu row, keeps the single-row clip it has always had.
-    const clipped = line.noWrap && wrap && !inRun && line.clipStart ? (
-      // justify-end overflows to the left, so the clip takes the leading rule and keeps the label.
-      <span className="inline-flex max-w-full justify-end overflow-hidden align-bottom whitespace-pre break-normal [&>*]:shrink-0 [&_a]:break-normal">{segNodes}</span>
+    const clipped = fill ? (
+      <span className="inline-flex max-w-full overflow-hidden align-bottom whitespace-pre break-normal [&_a]:break-normal">{segNodes}</span>
     ) : line.noWrap && wrap && !inRun ? (
       <span className="inline-block max-w-full overflow-hidden align-bottom whitespace-pre break-normal [&_a]:break-normal">{segNodes}</span>
     ) : (
