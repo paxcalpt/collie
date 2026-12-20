@@ -63,6 +63,8 @@ export interface StyledLine {
   segments: AnsiSegment[];
   /** Shared structural-clipping marker: keep this terminal-width row on one visual row only while wrapping. */
   noWrap?: true;
+  /** With noWrap: clip the row's START, so a label at its right end (pi's editor border) stays in view. */
+  clipStart?: true;
 }
 
 /** A run of raw terminal output. Renders as verbatim styled text (the T1 mirror). */
@@ -264,6 +266,15 @@ const LABELLED_RULE_ROW = new RegExp(
     `(([${RULE}])\\4{${MIN_TRAILING_RULE_RUN - 1},})\\s*$`, // a rule to the row's end
 );
 
+// A RIGHT-LABELLED TERMINAL RULE: the mirror image, a long rule, one label, then a short rule (with
+// no rule after it the label is prose, which keeps wrapping). Pi's editor border names the session
+// at its right end. It is clipped from the START, so the label stays in view.
+const RIGHT_LABELLED_RULE_ROW = new RegExp(
+  `^\\s*(([${RULE}])\\2{${MIN_TRAILING_RULE_RUN - 1},}) +` + // a long leading rule
+    `[^${RULE}\\s](?:[^${RULE}]*[^${RULE}\\s])?` + // the label: no rule glyph, no edge space
+    ` +(([${RULE}])\\4{0,${MAX_LEADING_RULE_RUN - 1}})\\s*$`, // a short rule to the row's end
+);
+
 interface TextRange {
   start: number;
   end: number;
@@ -338,6 +349,15 @@ const FRAME_ROW = new RegExp(`^\\s*[${FRAME_EDGE_GLYPH_CLASS}].*[${FRAME_EDGE_GL
 function styledLine(segments: AnsiSegment[]): StyledLine {
   const text = segments.map((segment) => segment.text).join("");
   const labelled = labelledRuleRow(text);
+  const right = labelled ? null : RIGHT_LABELLED_RULE_ROW.exec(text);
+  if (right) {
+    const lead = right[1]!;
+    const tail = right[3]!;
+    const leadStart = right[0].indexOf(lead);
+    const tailStart = right[0].lastIndexOf(tail);
+    const ranges = [{ start: leadStart, end: leadStart + lead.length }, { start: tailStart, end: tailStart + tail.length }];
+    return { segments: muteRanges(segments, ranges), noWrap: true, clipStart: true };
+  }
   if (PURE_HORIZONTAL_BORDER.test(text.trim()) || labelled || FRAME_ROW.test(text)) {
     return { segments: labelled ? muteRanges(segments, [labelled.leading, labelled.trailing]) : segments, noWrap: true };
   }

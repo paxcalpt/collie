@@ -144,13 +144,33 @@ describe("splitLines — no-wrap terminal borders", () => {
   });
 
   // The clip rule and the input-box grammar both call a line a "border", for different consumers
-  // (see rule-glyphs.ts). A labelled border is the case where they must visibly disagree: the guard
-  // has to recognise it, and clipping it would crop the session label out of view. Pinned across
-  // both modules so a future edit to either cannot quietly align them.
-  it("never clips a labelled input-box border the guard depends on", () => {
+  // (see rule-glyphs.ts). A right-labelled border is clipped from its START, so the session label
+  // stays in view while the guard still recognises the row. Pinned across both modules.
+  it("clips a right-labelled input-box border from the start, keeping the guard's view", () => {
     const labelled = `${"─".repeat(20)} japanese technical troubleshooting ${"─".repeat(2)}`;
     expect(isBoxBorder(labelled)).toBe(true);
-    expect(splitLines(parseAnsi(labelled))[0]!.noWrap).toBeUndefined();
+    const row = splitLines(parseAnsi(labelled))[0]!;
+    expect(row.noWrap).toBe(true);
+    expect(row.clipStart).toBe(true);
+    expect(row.segments.map((s) => s.text)).toEqual(["─".repeat(20), " japanese technical troubleshooting ", "──"]);
+    expect(row.segments.map((s) => s.muted)).toEqual([true, false, true]);
+  });
+
+  it.each([
+    ["pi's session-named editor border", `${"─".repeat(90)} SEC-708 ${"─".repeat(2)}`],
+    ["a one-glyph trailing rule", `${"━".repeat(40)} label ─`],
+  ])("clips %s from the start", (_name, text) => {
+    const row = splitLines(parseAnsi(text))[0]!;
+    expect(row.noWrap).toBe(true);
+    expect(row.clipStart).toBe(true);
+    expect(lineText(row)).toBe(text);
+  });
+
+  it.each([
+    ["a nineteen-glyph leading run", `${"─".repeat(19)} label ──`],
+    ["a five-glyph trailing run", `${"─".repeat(40)} label ${"─".repeat(5)}`],
+  ])("does not clip-start %s", (_name, text) => {
+    expect(splitLines(parseAnsi(text))[0]!.clipStart).toBeUndefined();
   });
 
   it.each([

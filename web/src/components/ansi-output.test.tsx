@@ -1120,3 +1120,15 @@ describe("terminal mirror file paths", () => {
     expect(asked).toEqual([["src/a.ts", "lib/gone.ts"]]);
   });
 });
+
+describe("right-labelled rule clip", () => {
+  it("clips pi's session-named editor border from the start, so the label stays in view", () => {
+    const border = `${"─".repeat(120)} SEC-708 ──`;
+    const { container } = render(<AnsiOutput text={`prose\n${border}\n`} agent="pi" />);
+    const clipped = container.querySelector("pre span.overflow-hidden")!;
+    expect(clipped.className).toContain("inline-flex");
+    expect(clipped.className).toContain("justify-end");
+    expect(clipped.className).toContain("max-w-full");
+    expect(clipped.textContent).toBe(border);
+  });
+});
