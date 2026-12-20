@@ -408,7 +408,61 @@ type PiPending = PendingTool & {
   foldInto?: PendingTool;
   /** A `subagent_cancel` call: the `task_id` it names, which its result ends unless it is an error (#784). */
   cancels?: string;
+  /** A pi-fabric `fabric_exec` call: its turn's parts, where the calls its script made are drawn. */
+  siblings?: TranscriptPart[];
 };
+
+/**
+ * pi-fabric runs every tool through one `fabric_exec` call whose input is a TypeScript program. Its
+ * `display` (an object with `name`/`description`, or a string, possibly JSON) is the one-line
+ * form; the code is the fallback.
+ */
+function fabricTitle(input: JsonObject): string | undefined {
+  let display: JsonValue | undefined = input.display;
+  if (typeof display === "string" && display.trim().startsWith("{")) {
+    try {
+      display = JSON.parse(display) as JsonValue;
+    } catch {
+      // A plain string that merely starts with a brace is its own title.
+    }
+  }
+  if (typeof display === "string") return display.trim() || undefined;
+  const o = asRecord(display);
+  return field(o ?? undefined, "name") ?? field(o ?? undefined, "description");
+}
+
+/** Fabric's audit refs worth a card: core tools, extension tools and MCP tools, not its own plumbing. */
+const FABRIC_DRAWN = /^(?:pi|extensions|mcp)\./;
+/** shortcut: a script with more calls than this draws only the first ones; raise it if phones cope. */
+const FABRIC_MAX_CARDS = 24;
+
+/**
+ * The calls a `fabric_exec` script made (`details.audits`: `ref`, `tool`, `args`, `result`,
+ * `success`), as cards of their own, so a read, an edit with its diff or a command with its exit
+ * code reads as it would without Fabric.
+ */
+function fabricCards(details: JsonValue | undefined): Extract<TranscriptPart, { kind: "tool" }>[] {
+  const out: Extract<TranscriptPart, { kind: "tool" }>[] = [];
+  for (const audit of detailRows(details, "audits")) {
+    if (out.length >= FABRIC_MAX_CARDS) break;
+    const ref = field(audit, "ref") ?? "";
+    if (!FABRIC_DRAWN.test(ref)) continue;
+    const name = field(audit, "tool") ?? ref.slice(ref.indexOf(".") + 1);
+    const args = asRecord(audit.args) ?? {};
+    const summary = summarizeToolInput(args);
+    const call = classifyToolCall(name, args, summary);
+    const raw = audit.result;
+    const res = asRecord(raw);
+    const text = stripAnsi(typeof raw === "string" ? raw : (field(res ?? undefined, "output") ?? field(res ?? undefined, "text") ?? ""));
+    const isError = audit.success === false || res?.ok === false || res?.isError === true;
+    const part: Extract<TranscriptPart, { kind: "tool" }> = { kind: "tool", name, summary, call, result: toolResult(text, isError) };
+    const id = field(audit, "nestedToolCallId");
+    if (id !== undefined) part.id = id;
+    enrichCall(call, res?.details, text, isError);
+    out.push(part);
+  }
+  return out;
+}
 
 /** The object under `details[key]`, or `undefined`. */
 function detailsOf(details: JsonValue | undefined, key: string): JsonObject | undefined {
@@ -1255,6 +1309,10 @@ export function createPiReducer(): RowReducer {
         // `details` rides on the RESULT ROW, not on a content block — it is pi's own record of what
         // the call did, and the only place a patch or an answer ever appears.
         if (target.part.call) enrichCall(target.part.call, m.details, resultText, isError, target.questionIds);
+        if (target.siblings !== undefined) {
+          const at = target.siblings.indexOf(target.part);
+          if (at !== -1) target.siblings.splice(at + 1, 0, ...fabricCards(m.details));
+        }
         // A foreground run was ongoing from its call (see `toolCall` below); any result ends that,
         // a failed or interrupted one too. A start result that says the work runs on sets it again.
         if (foregroundRuns.has(target.part) && target.part.call?.kind === "task") delete target.part.call.ongoing;
@@ -1336,7 +1394,8 @@ export function createPiReducer(): RowReducer {
       } else if (b.type === "toolCall") {
         const name = typeof b.name === "string" ? b.name : "tool";
         // pi passes `arguments` as a real object (Codex passes a JSON string) — no parse needed.
-        const summary = summarizeToolInput(b.arguments);
+        const isFabric = name === "fabric_exec" && asRecord(b.arguments) !== null;
+        const summary = (isFabric ? fabricTitle(asRecord(b.arguments) ?? {}) : undefined) ?? summarizeToolInput(b.arguments);
         const part: Extract<TranscriptPart, { kind: "tool" }> = {
           kind: "tool",
           name,
@@ -1378,6 +1437,7 @@ export function createPiReducer(): RowReducer {
           }
           const cancels = lower === "subagent_cancel" ? field(input, "task_id") : undefined;
           if (cancels !== undefined) pending.cancels = cancels;
+          if (isFabric) pending.siblings = parts;
           rememberPending(pendingTools, b.id, pending);
         }
         parts.push(part);
